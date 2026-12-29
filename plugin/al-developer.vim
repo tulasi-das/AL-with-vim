@@ -136,6 +136,12 @@ endif
 " ALTOOL CLI CONFIGURATION
 " ============================================================
 
+" The al tool does not search PATH for .NET, so point it at the dotnet in use.
+" Only affects Vim and the commands it starts.
+if empty($DOTNET_ROOT) && executable('dotnet')
+    let $DOTNET_ROOT = fnamemodify(resolve(exepath('dotnet')), ':h')
+endif
+
 if !exists('g:al_command')
     let g:al_command = expand('~/.dotnet/tools/al')
 endif
