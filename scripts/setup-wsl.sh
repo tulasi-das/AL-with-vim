@@ -15,48 +15,67 @@ if ! command -v curl >/dev/null 2>&1; then
     sudo apt install -y curl
 fi
 
-# Install .NET SDK if missing
-if ! command -v dotnet >/dev/null 2>&1; then
-    echo "Installing .NET 8 SDK..."
-
-    mkdir -p "$DOTNET_DIR"
-
-    curl -fsSL https://dot.net/v1/dotnet-install.sh \
-        -o /tmp/dotnet-install.sh
-
-    bash /tmp/dotnet-install.sh \
-        --channel 8.0 \
-        --install-dir "$DOTNET_DIR"
-else
-    echo ".NET found:"
-    dotnet --version
-fi
-
-# Configure .NET environment
+# Use our own .NET folder for the rest of this script
 export DOTNET_ROOT="$DOTNET_DIR"
 export PATH="$DOTNET_DIR:$DOTNET_DIR/tools:$PATH"
+mkdir -p "$DOTNET_DIR"
 
-# Persist PATH for future WSL sessions
+INSTALLER=""
+
+install_dotnet() {
+    if [ -z "$INSTALLER" ]; then
+        INSTALLER="$(mktemp)"
+        curl -fsSL https://dot.net/v1/dotnet-install.sh -o "$INSTALLER"
+    fi
+    bash "$INSTALLER" --install-dir "$DOTNET_DIR" "$@"
+}
+
+# True if $DOTNET_DIR has a matching SDK or runtime
+has_dotnet() {
+    [ -x "$DOTNET_DIR/dotnet" ] \
+        && "$DOTNET_DIR/dotnet" "$1" | grep "$2" >/dev/null
+}
+
+# .NET 10 SDK: needed by current ALTool
+if has_dotnet --list-sdks '^10\.'; then
+    echo ".NET 10 SDK found."
+else
+    echo "Installing .NET 10 SDK..."
+    install_dotnet --channel 10.0
+fi
+
+# .NET 8 runtime: kept for older AL tools and extension versions
+if has_dotnet --list-runtimes '^Microsoft\.AspNetCore\.App 8\.'; then
+    echo ".NET 8 runtime found."
+else
+    echo "Installing .NET 8 runtime..."
+    install_dotnet --channel 8.0 --runtime aspnetcore
+fi
+
+# Set DOTNET_ROOT and PATH for future WSL sessions.
+# Older DOTNET_ROOT lines are removed so they cannot override this one.
 for PROFILE in "$HOME/.bashrc" "$HOME/.profile"; do
     touch "$PROFILE"
-
-    grep -Fqx 'export DOTNET_ROOT="$HOME/.dotnet"' "$PROFILE" \
-        || echo 'export DOTNET_ROOT="$HOME/.dotnet"' >> "$PROFILE"
-
-    grep -Fqx 'export PATH="$DOTNET_ROOT:$HOME/.dotnet/tools:$PATH"' "$PROFILE" \
-        || echo 'export PATH="$DOTNET_ROOT:$HOME/.dotnet/tools:$PATH"' >> "$PROFILE"
+    sed -i \
+        -e '/^export DOTNET_ROOT=/d' \
+        -e '/^export PATH="\$DOTNET_ROOT:/d' \
+        "$PROFILE"
+    echo 'export DOTNET_ROOT="$HOME/.dotnet"' >> "$PROFILE"
+    echo 'export PATH="$DOTNET_ROOT:$HOME/.dotnet/tools:$PATH"' >> "$PROFILE"
 done
 
-# Install ALTool if missing
-if ! command -v al >/dev/null 2>&1; then
-    echo "Installing ALTool..."
+# Install ALTool, or update whichever package already provides "al"
+INSTALLED_ID="$(dotnet tool list --global | awk '$3 == "al" { print $1 }')"
 
-    dotnet tool install --global "$AL_TOOL_ID" \
-        || dotnet tool update --global "$AL_TOOL_ID"
+if [ -n "$INSTALLED_ID" ]; then
+    echo "Updating ALTool ($INSTALLED_ID)..."
+    dotnet tool update --global "$INSTALLED_ID"
 else
-    echo "ALTool found:"
-    al --version || true
+    echo "Installing ALTool..."
+    dotnet tool install --global "$AL_TOOL_ID"
 fi
+
+al --version
 
 # Check VS Code CLI
 if command -v code >/dev/null 2>&1; then
@@ -71,16 +90,16 @@ else
     echo "Then install Microsoft's AL Language extension in the WSL Extensions view."
 fi
 
-# Check Microsoft AL extension host
+# Check Microsoft AL extension host (the DLL the Vim plugin starts)
 echo
 echo "Checking Microsoft AL Language Server host..."
 
 FOUND_HOST=0
 
 for HOST in \
-    "$HOME"/.vscode-server/extensions/ms-dynamics-smb.al-*/bin/linux/Microsoft.Dynamics.Nav.EditorServices.Host \
-    "$HOME"/.vscode-server-insiders/extensions/ms-dynamics-smb.al-*/bin/linux/Microsoft.Dynamics.Nav.EditorServices.Host \
-    "$HOME"/.vscode/extensions/ms-dynamics-smb.al-*/bin/linux/Microsoft.Dynamics.Nav.EditorServices.Host
+    "$HOME"/.vscode-server/extensions/ms-dynamics-smb.al-*/bin/Microsoft.Dynamics.Nav.EditorServices.Host.dll \
+    "$HOME"/.vscode-server-insiders/extensions/ms-dynamics-smb.al-*/bin/Microsoft.Dynamics.Nav.EditorServices.Host.dll \
+    "$HOME"/.vscode/extensions/ms-dynamics-smb.al-*/bin/Microsoft.Dynamics.Nav.EditorServices.Host.dll
 do
     if [ -f "$HOST" ]; then
         echo "Found: $HOST"
@@ -95,6 +114,6 @@ fi
 
 echo
 echo "======================================"
-echo " Setup check finished."
+echo " Setup finished."
 echo "======================================"
-echo "Restart your WSL terminal or run: source ~/.bashrc"
+echo "Close this terminal and open a new one, or run: source ~/.bashrc"
