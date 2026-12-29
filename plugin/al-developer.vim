@@ -679,6 +679,29 @@ function! s:ALReadLaunchJson(root) abort
 endfunction
 
 
+" Load BC_SERVER_USERNAME / BC_SERVER_PASSWORD from ~/.bc_credentials
+" when Vim was started without them
+function! s:ALLoadCredentials() abort
+
+    for l:name in ['BC_SERVER_USERNAME', 'BC_SERVER_PASSWORD']
+
+        if empty(getenv(l:name)) && filereadable(expand('~/.bc_credentials'))
+            let l:value = system('bash -c ' . shellescape(
+                \ '. ~/.bc_credentials >/dev/null; printf %s "$' . l:name . '"'))
+            if !empty(l:value)
+                call setenv(l:name, l:value)
+            endif
+        endif
+
+        if empty(getenv(l:name))
+            throw l:name . ' is not set. Add it to ~/.bc_credentials'
+        endif
+
+    endfor
+
+endfunction
+
+
 function! s:ALPublishOptions(root) abort
 
     let l:configs = filter(get(s:ALReadLaunchJson(a:root), 'configurations', []),
@@ -697,6 +720,10 @@ function! s:ALPublishOptions(root) abort
             throw 'Publishing cancelled.'
         endif
         let l:config = l:configs[l:choice - 1]
+    endif
+
+    if get(l:config, 'authentication', '') ==? 'UserPassword'
+        call s:ALLoadCredentials()
     endif
 
     let l:args = []
