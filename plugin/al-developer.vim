@@ -181,6 +181,7 @@ endfunction
 " STANDALONE ALTOOL LANGUAGE SERVER COMMAND
 " ============================================================
 
+
 function! s:ALToolServerCommand(server_info) abort
 
     let l:root = s:ALProjectRoot()
@@ -196,7 +197,7 @@ function! s:ALToolServerCommand(server_info) abort
     endif
 
     return [
-        \ 'al',
+        \ g:al_command,
         \ 'launchlspserver',
         \ l:root,
         \ '--packagecachepath',
@@ -204,6 +205,7 @@ function! s:ALToolServerCommand(server_info) abort
         \ ]
 
 endfunction
+
 
 
 " ============================================================
@@ -269,6 +271,7 @@ augroup AL_LSP
 augroup END
 
 
+
 function! s:ALRegisterServer() abort
 
     if g:al_lsp_backend ==# 'microsoft'
@@ -276,7 +279,10 @@ function! s:ALRegisterServer() abort
         let l:host = s:ALFindExtensionHost()
 
         if empty(l:host)
-            echoerr "Microsoft AL Extension Host not found. Install AL Language in WSL."
+            echohl WarningMsg
+            echomsg "Microsoft AL Extension Host not found."
+            echomsg "Install AL Language in the WSL environment."
+            echohl None
             return
         endif
 
@@ -289,7 +295,8 @@ function! s:ALRegisterServer() abort
             \ 'languageId': {server_info -> 'al'}
             \ })
 
-        echomsg "Microsoft AL Language Server selected: " . l:host
+        echomsg "Microsoft AL Language Server registered."
+        echomsg "Host: " . l:host
 
     elseif g:al_lsp_backend ==# 'altool'
 
@@ -306,7 +313,7 @@ function! s:ALRegisterServer() abort
             \ 'languageId': {server_info -> 'al'}
             \ })
 
-        echomsg "Standalone ALTool Language Server selected."
+        echomsg "Standalone ALTool Language Server registered."
 
     else
 
@@ -316,6 +323,7 @@ function! s:ALRegisterServer() abort
     endif
 
 endfunction
+
 
 
 " ============================================================
