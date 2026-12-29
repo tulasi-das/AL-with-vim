@@ -13,8 +13,11 @@ function! s:ALFindExtensionHost() abort
 
     let l:patterns = [
         \ expand('~/.vscode-server/extensions/ms-dynamics-smb.al-*/bin/linux/Microsoft.Dynamics.Nav.EditorServices.Host'),
+        \ expand('~/.vscode-server/extensions/ms-dynamics-smb.al-*/bin/Microsoft.Dynamics.Nav.EditorServices.Host'),
         \ expand('~/.vscode-server-insiders/extensions/ms-dynamics-smb.al-*/bin/linux/Microsoft.Dynamics.Nav.EditorServices.Host'),
-        \ expand('~/.vscode/extensions/ms-dynamics-smb.al-*/bin/linux/Microsoft.Dynamics.Nav.EditorServices.Host')
+        \ expand('~/.vscode-server-insiders/extensions/ms-dynamics-smb.al-*/bin/Microsoft.Dynamics.Nav.EditorServices.Host'),
+        \ expand('~/.vscode/extensions/ms-dynamics-smb.al-*/bin/linux/Microsoft.Dynamics.Nav.EditorServices.Host'),
+        \ expand('~/.vscode/extensions/ms-dynamics-smb.al-*/bin/Microsoft.Dynamics.Nav.EditorServices.Host')
         \ ]
 
     let l:hosts = []
@@ -22,6 +25,8 @@ function! s:ALFindExtensionHost() abort
     for l:pattern in l:patterns
         call extend(l:hosts, glob(l:pattern, 0, 1))
     endfor
+
+    let l:hosts = filter(l:hosts, 'executable(v:val)')
 
     if empty(l:hosts)
         return ''
@@ -270,8 +275,8 @@ function! s:ALRegisterServer() abort
 
         let l:host = s:ALFindExtensionHost()
 
-        if empty(l:host) || !executable(l:host)
-            echoerr "Microsoft AL Extension Host not found or not executable."
+        if empty(l:host)
+            echoerr "Microsoft AL Extension Host not found. Install AL Language in WSL."
             return
         endif
 
@@ -284,7 +289,7 @@ function! s:ALRegisterServer() abort
             \ 'languageId': {server_info -> 'al'}
             \ })
 
-        echomsg "Microsoft AL Language Server selected."
+        echomsg "Microsoft AL Language Server selected: " . l:host
 
     elseif g:al_lsp_backend ==# 'altool'
 
