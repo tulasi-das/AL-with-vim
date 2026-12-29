@@ -263,7 +263,7 @@ function! s:ALSettings(root) abort
         \     'codeAnalyzers': ['${CodeCop}'],
         \     'packageCachePaths': [l:root . '/.alpackages'],
         \     'enableCodeAnalysis': v:true,
-        \     'backgroundCodeAnalysis': 'Project',
+        \     'backgroundCodeAnalysis': 'File',
         \     'ruleSetPath': '',
         \     'enableCodeActions': v:true,
         \     'enableExternalRulesets': v:false
