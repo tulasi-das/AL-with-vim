@@ -1,0 +1,631 @@
+" ============================================================
+" BUSINESS CENTRAL AL DEVELOPMENT
+" WSL Ubuntu + Vim 8.2 + vim-lsp + ALTool CLI
+" Microsoft AL Extension Host / Standalone ALTool LSP
+" No MCP server required
+" ============================================================
+
+" ============================================================
+" FIND MICROSOFT AL EXTENSION HOST AUTOMATICALLY
+" ============================================================
+
+function! s:ALFindExtensionHost() abort
+
+    let l:patterns = [
+        \ expand('~/.vscode-server/extensions/ms-dynamics-smb.al-*/bin/linux/Microsoft.Dynamics.Nav.EditorServices.Host'),
+        \ expand('~/.vscode-server-insiders/extensions/ms-dynamics-smb.al-*/bin/linux/Microsoft.Dynamics.Nav.EditorServices.Host'),
+        \ expand('~/.vscode/extensions/ms-dynamics-smb.al-*/bin/linux/Microsoft.Dynamics.Nav.EditorServices.Host')
+        \ ]
+
+    let l:hosts = []
+
+    for l:pattern in l:patterns
+        call extend(l:hosts, glob(l:pattern, 0, 1))
+    endfor
+
+    if empty(l:hosts)
+        return ''
+    endif
+
+    call sort(l:hosts)
+    return l:hosts[-1]
+
+endfunction
+
+" ============================================================
+" LSP CONFIGURATION
+" ============================================================
+
+let g:lsp_log_verbose = 1
+let g:lsp_log_file = expand('~/vim-lsp.log')
+
+let g:lsp_diagnostics_enabled = 1
+let g:lsp_diagnostics_signs_enabled = 1
+let g:lsp_diagnostics_highlights_enabled = 1
+let g:lsp_diagnostics_echo_cursor = 1
+let g:lsp_diagnostics_virtual_text_enabled = 1
+
+highlight LspDiagnosticsError guifg=#ff5555 gui=bold
+highlight LspDiagnosticsWarning guifg=#ffaa00 gui=bold
+highlight LspDiagnosticsInformation guifg=#55aaff
+highlight LspDiagnosticsHint guifg=#888888
+
+highlight LspDiagnosticsUnderlineError gui=undercurl guisp=#ff5555
+highlight LspDiagnosticsUnderlineWarning gui=undercurl guisp=#ffaa00
+highlight LspDiagnosticsUnderlineInformation gui=undercurl guisp=#55aaff
+highlight LspDiagnosticsUnderlineHint gui=undercurl guisp=#888888
+
+highlight LspDiagnosticsVirtualTextError guifg=#ff5555
+highlight LspDiagnosticsVirtualTextWarning guifg=#ffaa00
+
+
+" ============================================================
+" AL FILETYPE DETECTION
+" ============================================================
+
+augroup ALFileType
+    autocmd!
+    autocmd BufRead,BufNewFile *.al setlocal filetype=al
+    autocmd BufEnter *.al setlocal filetype=al
+augroup END
+
+
+" ============================================================
+" AL LSP BACKEND SELECTION
+"
+" microsoft = Microsoft AL Extension Host
+" altool    = Standalone ALTool LSP
+"
+" Microsoft is the default.
+" ============================================================
+
+let g:al_lsp_backend = 'microsoft'
+
+" Available values:
+" let g:al_lsp_backend = 'microsoft'
+" let g:al_lsp_backend = 'altool'
+
+
+" ============================================================
+" AL PROJECT ROOT
+" Finds nearest parent directory containing app.json
+" ============================================================
+
+function! s:ALProjectRoot() abort
+    let l:manifest = findfile('app.json', expand('%:p:h') . ';')
+
+    if empty(l:manifest)
+        return ''
+    endif
+
+    return fnamemodify(l:manifest, ':h')
+endfunction
+
+
+" ============================================================
+" MICROSOFT AL EXTENSION HOST PATH
+" ============================================================
+
+let g:al_extension_host = expand(
+    \ '~/.vscode-server/extensions/ms-dynamics-smb.al-16.2.1869542/bin/linux/Microsoft.Dynamics.Nav.EditorServices.Host'
+    \ )
+
+
+" ============================================================
+" Microsoft AL expects the namespace token type.
+" Add it to vim-lsp client capabilities before initialize.
+" ============================================================
+
+function! s:ALMicrosoftCapabilities(server_info) abort
+
+    let l:caps = lsp#default_get_supported_capabilities(a:server_info)
+
+    if has_key(l:caps, 'textDocument')
+        \ && has_key(l:caps.textDocument, 'semanticTokens')
+        \ && has_key(l:caps.textDocument.semanticTokens, 'tokenTypes')
+
+        let l:types = l:caps.textDocument.semanticTokens.tokenTypes
+
+        if index(l:types, 'namespace') < 0
+            call add(l:types, 'namespace')
+        endif
+
+    endif
+
+    return l:caps
+
+endfunction
+
+let g:lsp_get_supported_capabilities = [
+    \ function('s:ALMicrosoftCapabilities')
+    \ ]
+
+
+" ============================================================
+" MICROSOFT AL LANGUAGE SERVER COMMAND
+" ============================================================
+
+function! s:ALMicrosoftHostCommand(server_info) abort
+
+    let l:root = s:ALProjectRoot()
+
+    if empty(l:root)
+        echoerr "AL project root not found. Is app.json present?"
+        return []
+    endif
+
+    " Find Microsoft AL extension host automatically
+    let l:host = s:ALFindExtensionHost()
+
+    if empty(l:host) || !executable(l:host)
+        echoerr "Microsoft AL Language Server host not found or not executable."
+        return []
+    endif
+
+    " Generate session ID
+    let l:session = trim(system('cat /proc/sys/kernel/random/uuid'))
+
+    if v:shell_error != 0 || empty(l:session)
+        echoerr "Could not generate AL language server session ID."
+        return []
+    endif
+
+    return [
+        \ l:host,
+        \ '/sessionId:' . l:session,
+        \ '/logLevel:Verbose'
+        \ ]
+
+endfunction
+
+
+" ============================================================
+" STANDALONE ALTOOL LANGUAGE SERVER COMMAND
+" ============================================================
+
+function! s:ALToolServerCommand(server_info) abort
+
+    let l:root = s:ALProjectRoot()
+
+    if empty(l:root)
+        echoerr "AL project root not found. Is app.json present?"
+        return []
+    endif
+
+    if !executable('al')
+        echoerr "ALTool executable not found."
+        return []
+    endif
+
+    return [
+        \ 'al',
+        \ 'launchlspserver',
+        \ l:root,
+        \ '--packagecachepath',
+        \ l:root . '/.alpackages'
+        \ ]
+
+endfunction
+
+
+" ============================================================
+" MICROSOFT AL WORKSPACE ROOT
+" ============================================================
+
+function! s:ALServerRoot(server_info) abort
+
+    let l:root = s:ALProjectRoot()
+
+    if empty(l:root)
+        return ''
+    endif
+
+    return lsp#utils#path_to_uri(l:root)
+
+endfunction
+
+
+" ============================================================
+" MICROSOFT AL WORKSPACE CONFIGURATION
+" ============================================================
+
+function! s:ALWorkspaceConfig(server_info) abort
+
+    let l:root = s:ALProjectRoot()
+
+    if empty(l:root)
+        return {}
+    endif
+
+    return {
+        \ 'workspacePath': l:root,
+        \ 'alResourceConfigurationSettings': {
+        \     'assemblyProbingPaths': [l:root . '/.netpackages'],
+        \     'codeAnalyzers': [],
+        \     'packageCachePaths': [l:root . '/.alpackages'],
+        \     'backgroundCodeAnalysis': 'File',
+        \     'ruleSetPath': 'None',
+        \     'enableCodeActions': v:true,
+        \     'enableExternalRulesets': v:false
+        \ },
+        \ 'setActiveWorkspace': v:true,
+        \ 'expectedProjectReferenceDefinitions': [],
+        \ 'activeWorkspaceClosure': []
+        \ }
+
+endfunction
+
+
+" ============================================================
+" REGISTER SELECTED AL LANGUAGE SERVER
+"
+" Only one backend is registered to avoid duplicate LSP
+" instances handling the same AL files.
+" ============================================================
+
+augroup AL_LSP
+    autocmd!
+
+    autocmd User lsp_setup call s:ALRegisterServer()
+
+augroup END
+
+
+function! s:ALRegisterServer() abort
+
+    	let l:host = s:ALFindExtensionHost()
+
+	if empty(l:host) || !executable(l:host)
+            echoerr "Microsoft AL Extension Host not found or not executable."
+            return
+        endif
+
+        call lsp#register_server({
+            \ 'name': 'al-microsoft-language-server',
+            \ 'cmd': function('s:ALMicrosoftHostCommand'),
+            \ 'root_uri': function('s:ALServerRoot'),
+            \ 'workspace_config': function('s:ALWorkspaceConfig'),
+            \ 'allowlist': ['al'],
+            \ 'languageId': {server_info -> 'al'}
+            \ })
+
+        echomsg "Microsoft AL Language Server selected."
+
+    elseif g:al_lsp_backend ==# 'altool'
+
+        if !executable('al')
+            echoerr "Standalone ALTool executable not found."
+            return
+        endif
+
+        call lsp#register_server({
+            \ 'name': 'altool-language-server',
+            \ 'cmd': function('s:ALToolServerCommand'),
+            \ 'root_uri': function('s:ALServerRoot'),
+            \ 'allowlist': ['al'],
+            \ 'languageId': {server_info -> 'al'}
+            \ })
+
+        echomsg "Standalone ALTool Language Server selected."
+
+    else
+
+        echoerr "Invalid AL LSP backend: " . g:al_lsp_backend
+        return
+
+    endif
+
+endfunction
+
+
+" ============================================================
+" AL LSP KEYBOARD SHORTCUTS
+" ============================================================
+
+function! s:ALBufferSettings() abort
+
+    setlocal omnifunc=lsp#complete
+    setlocal signcolumn=yes
+
+    nmap <buffer> gd <plug>(lsp-definition)
+    nmap <buffer> gr <plug>(lsp-references)
+    nmap <buffer> gi <plug>(lsp-implementation)
+    nmap <buffer> K <plug>(lsp-hover)
+
+    nmap <buffer> <leader>rn <plug>(lsp-rename)
+
+    nmap <buffer> ]g <plug>(lsp-next-diagnostic)
+    nmap <buffer> [g <plug>(lsp-previous-diagnostic)
+
+    nmap <buffer> gs <plug>(lsp-document-symbol-search)
+    nmap <buffer> gS <plug>(lsp-workspace-symbol-search)
+
+    inoremap <buffer> <C-Space> <C-x><C-o>
+
+endfunction
+
+
+augroup AL_LSP_MAPPINGS
+    autocmd!
+    autocmd User lsp_buffer_enabled call s:ALBufferSettings()
+augroup END
+
+
+" ============================================================
+" ALTOOL CLI CONFIGURATION
+" ============================================================
+
+let g:al_command = expand('~/.dotnet/tools/al')
+
+
+" ============================================================
+" CHECK ALTOOL
+" ============================================================
+
+function! s:ALCheckTool() abort
+
+    if !executable(g:al_command)
+        throw 'ALTool executable not found: ' . g:al_command
+    endif
+
+endfunction
+
+
+" ============================================================
+" READ APP.JSON
+" ============================================================
+
+function! s:ALReadAppJson() abort
+
+    let l:root = s:ALProjectRoot()
+
+    if empty(l:root)
+        throw 'Cannot find app.json. Open an AL project file first.'
+    endif
+
+    let l:file = l:root . '/app.json'
+
+    try
+        let l:json = json_decode(join(readfile(l:file), "\n"))
+    catch
+        throw 'Invalid app.json: ' . v:exception
+    endtry
+
+    return l:json
+
+endfunction
+
+
+" ============================================================
+" RUN CLI COMMAND
+" Executes ALTool and displays its output in Vim
+" ============================================================
+
+function! s:ALRunCommand(args, description) abort
+
+    call s:ALCheckTool()
+
+    echomsg a:description
+
+    let l:command = shellescape(g:al_command)
+
+    for l:arg in a:args
+        let l:command .= ' ' . shellescape(l:arg)
+    endfor
+
+    let l:output = system(l:command)
+
+    let l:exit_code = v:shell_error
+
+    if !empty(l:output)
+        for l:line in split(l:output, "\n")
+            echomsg l:line
+        endfor
+    endif
+
+    if l:exit_code != 0
+        echoerr a:description . ' failed. Exit code: ' . l:exit_code
+        return 0
+    endif
+
+    echomsg a:description . ' completed successfully.'
+    return 1
+
+endfunction
+
+
+" ============================================================
+" BUILD AL PROJECT
+" ============================================================
+
+function! ALBuild() abort
+
+    try
+
+        let l:root = s:ALProjectRoot()
+
+        if empty(l:root)
+            throw 'Cannot find AL project root.'
+        endif
+
+        let l:args = [
+            \ 'compile',
+            \ '/project:' . l:root,
+            \ '/packagecachepath:' . l:root . '/.alpackages',
+            \ '/out:' . l:root . '/build.app'
+            \ ]
+
+        let l:success = s:ALRunCommand(
+            \ l:args,
+            \ 'Building AL project...'
+            \ )
+
+        if l:success
+            echomsg 'Package created: ' . l:root . '/build.app'
+        endif
+
+    catch
+        echoerr v:exception
+    endtry
+
+endfunction
+
+
+" ============================================================
+" PUBLISH EXISTING APP PACKAGE
+" ============================================================
+
+function! ALPublish() abort
+
+    try
+
+        let l:root = s:ALProjectRoot()
+
+        if empty(l:root)
+            throw 'Cannot find AL project root.'
+        endif
+
+        let l:app_path = l:root . '/build.app'
+
+        if !filereadable(l:app_path)
+            throw 'build.app not found. Run :ALBuild first.'
+        endif
+
+        let l:extra = input(
+            \ 'Additional publishapp CLI arguments: '
+            \ )
+
+        let l:args = ['publishapp', l:app_path]
+
+        if !empty(l:extra)
+            call extend(l:args, split(l:extra))
+        endif
+
+        call s:ALRunCommand(
+            \ l:args,
+            \ 'Publishing AL package...'
+            \ )
+
+    catch
+        echoerr v:exception
+    endtry
+
+endfunction
+
+
+" ============================================================
+" BUILD AND PUBLISH
+" ============================================================
+
+function! ALBuildPublish() abort
+
+    try
+
+        let l:root = s:ALProjectRoot()
+
+        if empty(l:root)
+            throw 'Cannot find AL project root.'
+        endif
+
+        let l:build_args = [
+            \ 'compile',
+            \ '/project:' . l:root,
+            \ '/packagecachepath:' . l:root . '/.alpackages',
+            \ '/out:' . l:root . '/build.app'
+            \ ]
+
+        let l:success = s:ALRunCommand(
+            \ l:build_args,
+            \ 'Building AL project...'
+            \ )
+
+        if !l:success
+            throw 'Build failed. Publishing cancelled.'
+        endif
+
+        let l:extra = input(
+            \ 'Additional publishapp CLI arguments: '
+            \ )
+
+        let l:publish_args = [
+            \ 'publishapp',
+            \ l:root . '/build.app'
+            \ ]
+
+        if !empty(l:extra)
+            call extend(l:publish_args, split(l:extra))
+        endif
+
+        let l:success = s:ALRunCommand(
+            \ l:publish_args,
+            \ 'Publishing AL package...'
+            \ )
+
+        if !l:success
+            throw 'Publishing failed.'
+        endif
+
+    catch
+        echoerr v:exception
+    endtry
+
+endfunction
+
+
+" ============================================================
+" AL WORKSPACE COMMAND
+" ============================================================
+
+function! ALWorkspace() abort
+
+    try
+
+        let l:extra = input('Workspace arguments: ')
+
+        if empty(l:extra)
+            echomsg 'No workspace arguments provided.'
+            return
+        endif
+
+        let l:args = ['workspace'] + split(l:extra)
+
+        call s:ALRunCommand(
+            \ l:args,
+            \ 'Running AL workspace command...'
+            \ )
+
+    catch
+        echoerr v:exception
+    endtry
+
+endfunction
+
+
+" ============================================================
+" COMMANDS
+" ============================================================
+
+command! ALBuild call ALBuild()
+command! ALPublish call ALPublish()
+command! ALBuildPublish call ALBuildPublish()
+command! ALWorkspace call ALWorkspace()
+
+
+" ============================================================
+" AL KEYBOARD SHORTCUTS
+" ============================================================
+
+augroup ALCompile
+    autocmd!
+
+    autocmd FileType al nnoremap <buffer> <F5> :ALBuildPublish<CR>
+    autocmd FileType al nnoremap <buffer> <F6> :ALBuild<CR>
+    autocmd FileType al nnoremap <buffer> <F7> :ALWorkspace<CR>
+    autocmd FileType al nnoremap <buffer> <F8> :ALPublish<CR>
+
+augroup END
+
+
+" ============================================================
+" END OF CONFIGURATION
+" ============================================================
