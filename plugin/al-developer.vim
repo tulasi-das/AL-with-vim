@@ -1,23 +1,22 @@
+
 " ============================================================
 " BUSINESS CENTRAL AL DEVELOPMENT
 " WSL Ubuntu + Vim 8.2 + vim-lsp + ALTool CLI
-" Microsoft AL Extension Host / Standalone ALTool LSP
-" No MCP server required
+" Microsoft AL Extension Host (.NET DLL)
+" No MCP required
 " ============================================================
 
+
 " ============================================================
-" FIND MICROSOFT AL EXTENSION HOST AUTOMATICALLY
+" FIND MICROSOFT AL EXTENSION HOST DLL AUTOMATICALLY
 " ============================================================
 
 function! s:ALFindExtensionHost() abort
 
     let l:patterns = [
-        \ expand('~/.vscode-server/extensions/ms-dynamics-smb.al-*/bin/linux/Microsoft.Dynamics.Nav.EditorServices.Host'),
-        \ expand('~/.vscode-server/extensions/ms-dynamics-smb.al-*/bin/Microsoft.Dynamics.Nav.EditorServices.Host'),
-        \ expand('~/.vscode-server-insiders/extensions/ms-dynamics-smb.al-*/bin/linux/Microsoft.Dynamics.Nav.EditorServices.Host'),
-        \ expand('~/.vscode-server-insiders/extensions/ms-dynamics-smb.al-*/bin/Microsoft.Dynamics.Nav.EditorServices.Host'),
-        \ expand('~/.vscode/extensions/ms-dynamics-smb.al-*/bin/linux/Microsoft.Dynamics.Nav.EditorServices.Host'),
-        \ expand('~/.vscode/extensions/ms-dynamics-smb.al-*/bin/Microsoft.Dynamics.Nav.EditorServices.Host')
+        \ expand('~/.vscode-server/extensions/ms-dynamics-smb.al-*/bin/Microsoft.Dynamics.Nav.EditorServices.Host.dll'),
+        \ expand('~/.vscode-server-insiders/extensions/ms-dynamics-smb.al-*/bin/Microsoft.Dynamics.Nav.EditorServices.Host.dll'),
+        \ expand('~/.vscode/extensions/ms-dynamics-smb.al-*/bin/Microsoft.Dynamics.Nav.EditorServices.Host.dll')
         \ ]
 
     let l:hosts = []
@@ -26,7 +25,7 @@ function! s:ALFindExtensionHost() abort
         call extend(l:hosts, glob(l:pattern, 0, 1))
     endfor
 
-    let l:hosts = filter(l:hosts, 'executable(v:val)')
+    let l:hosts = filter(l:hosts, 'filereadable(v:val)')
 
     if empty(l:hosts)
         return ''
@@ -36,6 +35,7 @@ function! s:ALFindExtensionHost() abort
     return l:hosts[-1]
 
 endfunction
+
 
 " ============================================================
 " LSP CONFIGURATION
@@ -77,28 +77,32 @@ augroup END
 
 " ============================================================
 " AL LSP BACKEND SELECTION
-"
-" microsoft = Microsoft AL Extension Host
-" altool    = Standalone ALTool LSP
-"
-" Microsoft is the default.
 " ============================================================
 
 if !exists('g:al_lsp_backend')
     let g:al_lsp_backend = 'microsoft'
 endif
 
-" Available values:
+" Available:
 " let g:al_lsp_backend = 'microsoft'
 " let g:al_lsp_backend = 'altool'
 
 
 " ============================================================
+" ALTOOL CLI CONFIGURATION
+" ============================================================
+
+if !exists('g:al_command')
+    let g:al_command = expand('~/.dotnet/tools/al')
+endif
+
+
+" ============================================================
 " AL PROJECT ROOT
-" Finds nearest parent directory containing app.json
 " ============================================================
 
 function! s:ALProjectRoot() abort
+
     let l:manifest = findfile('app.json', expand('%:p:h') . ';')
 
     if empty(l:manifest)
@@ -106,12 +110,12 @@ function! s:ALProjectRoot() abort
     endif
 
     return fnamemodify(l:manifest, ':h')
+
 endfunction
 
 
 " ============================================================
-" Microsoft AL expects the namespace token type.
-" Add it to vim-lsp client capabilities before initialize.
+" MICROSOFT AL SEMANTIC TOKEN CAPABILITIES
 " ============================================================
 
 function! s:ALMicrosoftCapabilities(server_info) abort
@@ -141,6 +145,7 @@ let g:lsp_get_supported_capabilities = [
 
 " ============================================================
 " MICROSOFT AL LANGUAGE SERVER COMMAND
+" Launches the managed DLL through .NET
 " ============================================================
 
 function! s:ALMicrosoftHostCommand(server_info) abort
@@ -152,11 +157,15 @@ function! s:ALMicrosoftHostCommand(server_info) abort
         return []
     endif
 
-    " Find Microsoft AL extension host automatically
     let l:host = s:ALFindExtensionHost()
 
-    if empty(l:host) || !executable(l:host)
-        echoerr "Microsoft AL Language Server host not found or not executable."
+    if empty(l:host)
+        echoerr "Microsoft AL Language Server DLL not found."
+        return []
+    endif
+
+    if !executable('dotnet')
+        echoerr "dotnet executable not found in PATH."
         return []
     endif
 
@@ -168,7 +177,9 @@ function! s:ALMicrosoftHostCommand(server_info) abort
         return []
     endif
 
+    " Launch Microsoft AL host using .NET
     return [
+        \ 'dotnet',
         \ l:host,
         \ '/sessionId:' . l:session,
         \ '/logLevel:Verbose'
@@ -180,7 +191,6 @@ endfunction
 " ============================================================
 " STANDALONE ALTOOL LANGUAGE SERVER COMMAND
 " ============================================================
-
 
 function! s:ALToolServerCommand(server_info) abort
 
@@ -205,7 +215,6 @@ function! s:ALToolServerCommand(server_info) abort
         \ ]
 
 endfunction
-
 
 
 " ============================================================
@@ -258,19 +267,7 @@ endfunction
 
 " ============================================================
 " REGISTER SELECTED AL LANGUAGE SERVER
-"
-" Only one backend is registered to avoid duplicate LSP
-" instances handling the same AL files.
 " ============================================================
-
-augroup AL_LSP
-    autocmd!
-
-    autocmd User lsp_setup call s:ALRegisterServer()
-
-augroup END
-
-
 
 function! s:ALRegisterServer() abort
 
@@ -280,9 +277,13 @@ function! s:ALRegisterServer() abort
 
         if empty(l:host)
             echohl WarningMsg
-            echomsg "Microsoft AL Extension Host not found."
-            echomsg "Install AL Language in the WSL environment."
+            echomsg "Microsoft AL Language Server DLL not found."
             echohl None
+            return
+        endif
+
+        if !executable('dotnet')
+            echoerr "dotnet executable not found."
             return
         endif
 
@@ -296,7 +297,7 @@ function! s:ALRegisterServer() abort
             \ })
 
         echomsg "Microsoft AL Language Server registered."
-        echomsg "Host: " . l:host
+        echomsg "Host DLL: " . l:host
 
     elseif g:al_lsp_backend ==# 'altool'
 
@@ -325,6 +326,15 @@ function! s:ALRegisterServer() abort
 endfunction
 
 
+" ============================================================
+" REGISTER LSP ON VIM-LSP SETUP
+" ============================================================
+
+augroup AL_LSP
+    autocmd!
+    autocmd User lsp_setup call s:ALRegisterServer()
+augroup END
+
 
 " ============================================================
 " AL LSP KEYBOARD SHORTCUTS
@@ -352,20 +362,10 @@ function! s:ALBufferSettings() abort
 
 endfunction
 
-
 augroup AL_LSP_MAPPINGS
     autocmd!
     autocmd User lsp_buffer_enabled call s:ALBufferSettings()
 augroup END
-
-
-" ============================================================
-" ALTOOL CLI CONFIGURATION
-" ============================================================
-
-if !exists('g:al_command')
-    let g:al_command = expand('~/.dotnet/tools/al')
-endif
 
 
 " ============================================================
@@ -408,7 +408,6 @@ endfunction
 
 " ============================================================
 " RUN CLI COMMAND
-" Executes ALTool and displays its output in Vim
 " ============================================================
 
 function! s:ALRunCommand(args, description) abort
@@ -424,7 +423,6 @@ function! s:ALRunCommand(args, description) abort
     endfor
 
     let l:output = system(l:command)
-
     let l:exit_code = v:shell_error
 
     if !empty(l:output)
