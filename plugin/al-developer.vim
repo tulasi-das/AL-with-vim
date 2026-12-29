@@ -37,31 +37,55 @@ function! s:ALFindExtensionHost() abort
 endfunction
 
 
-" ============================================================
-" LSP CONFIGURATION
-" ============================================================
 
-let g:lsp_log_verbose = 1
-let g:lsp_log_file = expand('~/vim-lsp.log')
+" ============================================================
+" LSP DIAGNOSTICS
+" ============================================================
 
 let g:lsp_diagnostics_enabled = 1
 let g:lsp_diagnostics_signs_enabled = 1
 let g:lsp_diagnostics_highlights_enabled = 1
+
+" Show diagnostic message when cursor is on an error line
 let g:lsp_diagnostics_echo_cursor = 1
+let g:lsp_diagnostics_echo_delay = 200
+
+" Enable diagnostic floating popup
+let g:lsp_diagnostics_float_cursor = 1
+let g:lsp_diagnostics_float_delay = 200
+
 let g:lsp_diagnostics_virtual_text_enabled = 1
 
-highlight LspDiagnosticsError guifg=#ff5555 gui=bold
-highlight LspDiagnosticsWarning guifg=#ffaa00 gui=bold
-highlight LspDiagnosticsInformation guifg=#55aaff
-highlight LspDiagnosticsHint guifg=#888888
+" Diagnostic text highlighting
+highlight LspDiagnosticsDefaultError guifg=#ff5555 gui=bold
+highlight LspDiagnosticsDefaultWarning guifg=#ffaa00 gui=bold
+highlight LspDiagnosticsDefaultInformation guifg=#55aaff
+highlight LspDiagnosticsDefaultHint guifg=#888888
 
+" Diagnostic underline
 highlight LspDiagnosticsUnderlineError gui=undercurl guisp=#ff5555
 highlight LspDiagnosticsUnderlineWarning gui=undercurl guisp=#ffaa00
 highlight LspDiagnosticsUnderlineInformation gui=undercurl guisp=#55aaff
 highlight LspDiagnosticsUnderlineHint gui=undercurl guisp=#888888
 
+" Diagnostic signs
+highlight LspDiagnosticsSignError guifg=#ff5555
+highlight LspDiagnosticsSignWarning guifg=#ffaa00
+highlight LspDiagnosticsSignInformation guifg=#55aaff
+highlight LspDiagnosticsSignHint guifg=#888888
+
+" Floating diagnostic text
+highlight LspDiagnosticsFloatingError guifg=#ff5555
+highlight LspDiagnosticsFloatingWarning guifg=#ffaa00
+highlight LspDiagnosticsFloatingInformation guifg=#55aaff
+highlight LspDiagnosticsFloatingHint guifg=#888888
+
+" Virtual text
 highlight LspDiagnosticsVirtualTextError guifg=#ff5555
 highlight LspDiagnosticsVirtualTextWarning guifg=#ffaa00
+highlight LspDiagnosticsVirtualTextInformation guifg=#55aaff
+highlight LspDiagnosticsVirtualTextHint guifg=#888888
+
 
 
 " ============================================================
@@ -357,6 +381,7 @@ function! s:ALBufferSettings() abort
 
     nmap <buffer> gs <plug>(lsp-document-symbol-search)
     nmap <buffer> gS <plug>(lsp-workspace-symbol-search)
+    nnoremap <buffer> <leader>e :LspDocumentDiagnostics<CR>
 
     inoremap <buffer> <C-Space> <C-x><C-o>
 
