@@ -642,6 +642,78 @@ endfunction
 
 
 " ============================================================
+" PUBLISH SETTINGS FROM .vscode/launch.json
+" ============================================================
+
+" launch.json may hold comments and trailing commas, which json_decode rejects
+function! s:ALReadLaunchJson(root) abort
+
+    let l:file = a:root . '/.vscode/launch.json'
+
+    if !filereadable(l:file)
+        throw 'No .vscode/launch.json found in ' . a:root
+    endif
+
+    let l:string = '\("\%(\\.\|[^"\\]\)*"\)'
+    let l:text = join(readfile(l:file), "\n")
+    let l:text = substitute(l:text, '^\%uFEFF', '', '')
+    let l:text = substitute(l:text,
+        \ l:string . '\|//[^\n]*\|/\*\_.\{-}\*/', '\1', 'g')
+    let l:text = substitute(l:text,
+        \ l:string . '\|,\ze\_s*[}\]]', '\1', 'g')
+
+    return json_decode(l:text)
+
+endfunction
+
+
+function! s:ALPublishOptions(root) abort
+
+    let l:configs = filter(get(s:ALReadLaunchJson(a:root), 'configurations', []),
+        \ "get(v:val, 'type', '') ==# 'al' && get(v:val, 'request', '') ==# 'launch'")
+
+    if empty(l:configs)
+        throw 'launch.json has no AL "launch" configuration.'
+    endif
+
+    let l:config = l:configs[0]
+
+    if len(l:configs) > 1
+        let l:choice = inputlist(['Publish to:'] + map(copy(l:configs),
+            \ "(v:key + 1) . '. ' . get(v:val, 'name', '?')"))
+        if l:choice < 1 || l:choice > len(l:configs)
+            throw 'Publishing cancelled.'
+        endif
+        let l:config = l:configs[l:choice - 1]
+    endif
+
+    let l:args = []
+
+    let l:keys = ['environmentType', 'tenant', 'authentication']
+
+    " Passing --server makes al treat the target as on-premises
+    if get(l:config, 'environmentType', '') ==? 'OnPrem'
+        let l:keys += ['server', 'serverInstance', 'port']
+    else
+        let l:keys += ['environmentName']
+    endif
+
+    for l:key in l:keys
+
+        let l:value = get(l:config, l:key, '')
+
+        if !empty(l:value)
+            call extend(l:args, ['--' . tolower(l:key), '' . l:value])
+        endif
+
+    endfor
+
+    return l:args
+
+endfunction
+
+
+" ============================================================
 " PUBLISH EXISTING APP PACKAGE
 " ============================================================
 
@@ -661,15 +733,7 @@ function! ALPublish() abort
             throw 'build.app not found. Run :ALBuild first.'
         endif
 
-        let l:extra = input(
-            \ 'Additional publishapp CLI arguments: '
-            \ )
-
-        let l:args = ['publishapp', l:app_path]
-
-        if !empty(l:extra)
-            call extend(l:args, split(l:extra))
-        endif
+        let l:args = ['publishapp', l:app_path] + s:ALPublishOptions(l:root)
 
         call s:ALRunCommand(
             \ l:args,
@@ -713,18 +777,8 @@ function! ALBuildPublish() abort
             throw 'Build failed. Publishing cancelled.'
         endif
 
-        let l:extra = input(
-            \ 'Additional publishapp CLI arguments: '
-            \ )
-
-        let l:publish_args = [
-            \ 'publishapp',
-            \ l:root . '/build.app'
-            \ ]
-
-        if !empty(l:extra)
-            call extend(l:publish_args, split(l:extra))
-        endif
+        let l:publish_args = ['publishapp', l:root . '/build.app']
+            \ + s:ALPublishOptions(l:root)
 
         let l:success = s:ALRunCommand(
             \ l:publish_args,
