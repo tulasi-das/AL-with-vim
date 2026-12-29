@@ -79,7 +79,9 @@ augroup END
 " Microsoft is the default.
 " ============================================================
 
-let g:al_lsp_backend = 'microsoft'
+if !exists('g:al_lsp_backend')
+    let g:al_lsp_backend = 'microsoft'
+endif
 
 " Available values:
 " let g:al_lsp_backend = 'microsoft'
@@ -100,15 +102,6 @@ function! s:ALProjectRoot() abort
 
     return fnamemodify(l:manifest, ':h')
 endfunction
-
-
-" ============================================================
-" MICROSOFT AL EXTENSION HOST PATH
-" ============================================================
-
-let g:al_extension_host = expand(
-    \ '~/.vscode-server/extensions/ms-dynamics-smb.al-16.2.1869542/bin/linux/Microsoft.Dynamics.Nav.EditorServices.Host'
-    \ )
 
 
 " ============================================================
@@ -192,8 +185,8 @@ function! s:ALToolServerCommand(server_info) abort
         return []
     endif
 
-    if !executable('al')
-        echoerr "ALTool executable not found."
+    if !executable(g:al_command)
+        echoerr "ALTool executable not found: " . g:al_command
         return []
     endif
 
@@ -273,9 +266,11 @@ augroup END
 
 function! s:ALRegisterServer() abort
 
-    	let l:host = s:ALFindExtensionHost()
+    if g:al_lsp_backend ==# 'microsoft'
 
-	if empty(l:host) || !executable(l:host)
+        let l:host = s:ALFindExtensionHost()
+
+        if empty(l:host) || !executable(l:host)
             echoerr "Microsoft AL Extension Host not found or not executable."
             return
         endif
@@ -293,8 +288,8 @@ function! s:ALRegisterServer() abort
 
     elseif g:al_lsp_backend ==# 'altool'
 
-        if !executable('al')
-            echoerr "Standalone ALTool executable not found."
+        if !executable(g:al_command)
+            echoerr "Standalone ALTool executable not found: " . g:al_command
             return
         endif
 
@@ -355,7 +350,9 @@ augroup END
 " ALTOOL CLI CONFIGURATION
 " ============================================================
 
-let g:al_command = expand('~/.dotnet/tools/al')
+if !exists('g:al_command')
+    let g:al_command = expand('~/.dotnet/tools/al')
+endif
 
 
 " ============================================================
