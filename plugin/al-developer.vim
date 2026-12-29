@@ -1,4 +1,3 @@
-
 " ============================================================
 " BUSINESS CENTRAL AL DEVELOPMENT
 " WSL Ubuntu + Vim 8.2 + vim-lsp + ALTool CLI
@@ -111,7 +110,7 @@ function! s:ALProjectRoot() abort
         return ''
     endif
 
-    return fnamemodify(l:manifest, ':h')
+    return fnamemodify(l:manifest, ':p:h')
 
 endfunction
 
@@ -248,14 +247,24 @@ function! s:ALWorkspaceConfig(server_info) abort
         return {}
     endif
 
+    return s:ALSettings(l:root)
+
+endfunction
+
+
+function! s:ALSettings(root) abort
+
+    let l:root = a:root
+
     return {
         \ 'workspacePath': l:root,
         \ 'alResourceConfigurationSettings': {
         \     'assemblyProbingPaths': [l:root . '/.netpackages'],
-        \     'codeAnalyzers': [],
+        \     'codeAnalyzers': ['${CodeCop}'],
         \     'packageCachePaths': [l:root . '/.alpackages'],
-        \     'backgroundCodeAnalysis': 'File',
-        \     'ruleSetPath': 'None',
+        \     'enableCodeAnalysis': v:true,
+        \     'backgroundCodeAnalysis': 'Project',
+        \     'ruleSetPath': '',
         \     'enableCodeActions': v:true,
         \     'enableExternalRulesets': v:false
         \ },
@@ -265,6 +274,81 @@ function! s:ALWorkspaceConfig(server_info) abort
         \ }
 
 endfunction
+
+
+" ============================================================
+" LOAD THE PROJECT INTO THE MICROSOFT SERVER
+" initialize + didChangeConfiguration alone do not load it
+" ============================================================
+
+let s:al_loaded = {}
+
+function! s:ALActivateWorkspace(root, data) abort
+
+    if lsp#client#is_error(a:data.response)
+        unlet! s:al_loaded[a:root]
+        echomsg 'al/loadManifest failed: ' . string(a:data.response)
+        return
+    endif
+
+    call lsp#send_request('al-microsoft-language-server', {
+        \ 'method': 'al/setActiveWorkspace',
+        \ 'params': {
+        \     'currentWorkspaceFolderPath': {
+        \         'uri': {
+        \             '$mid': 1,
+        \             'fsPath': a:root,
+        \             'path': a:root,
+        \             'external': lsp#utils#path_to_uri(a:root),
+        \             'scheme': 'file'
+        \         },
+        \         'name': fnamemodify(a:root, ':t'),
+        \         'index': 0
+        \     },
+        \     'settings': s:ALSettings(a:root)
+        \ },
+        \ 'on_notification': {d -> execute('echomsg "AL workspace: " . ' . string(string(d.response)), '')}
+        \ })
+
+endfunction
+
+
+function! s:ALLoadProject() abort
+
+    if g:al_lsp_backend !=# 'microsoft' || &filetype !=# 'al'
+        return
+    endif
+
+    let l:root = s:ALProjectRoot()
+
+    if empty(l:root)
+        return
+    endif
+
+    let l:root = substitute(fnamemodify(l:root, ':p'), '/$', '', '')
+
+    if has_key(s:al_loaded, l:root)
+        return
+    endif
+
+    let s:al_loaded[l:root] = 1
+
+    call lsp#send_request('al-microsoft-language-server', {
+        \ 'method': 'al/loadManifest',
+        \ 'params': {
+        \     'projectFolder': l:root,
+        \     'manifest': join(readfile(l:root . '/app.json'), "\n")
+        \ },
+        \ 'on_notification': function('s:ALActivateWorkspace', [l:root])
+        \ })
+
+endfunction
+
+augroup AL_LSP_PROJECT
+    autocmd!
+    autocmd User lsp_buffer_enabled call s:ALLoadProject()
+    autocmd User lsp_server_exit let s:al_loaded = {}
+augroup END
 
 
 " ============================================================
