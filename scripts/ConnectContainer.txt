@@ -1,0 +1,3 @@
+docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' Container_Name --> Run this on the host machine
+echo '172.x.x.x bc29demo' | sudo tee -a /etc/hosts --> Run this on the wsl
+Get-NetIPInterface | Where-Object InterfaceAlias -like 'vEthernet*' | Set-NetIPInterface -Forwarding Enabled --> Run this on the host machine
