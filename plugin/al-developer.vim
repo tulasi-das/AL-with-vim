@@ -568,6 +568,18 @@ function! s:ALReadAppJson() abort
 endfunction
 
 
+" Publisher_Name_Version.app, taken from app.json
+function! s:ALPackagePath(root) abort
+
+    let l:app = s:ALReadAppJson()
+    let l:name = l:app.publisher . '_' . l:app.name . '_' . l:app.version . '.app'
+
+    " Replace characters that Windows does not allow in file names
+    return a:root . '/' . substitute(l:name, '[\\/:*?"<>|]', '', 'g')
+
+endfunction
+
+
 " ============================================================
 " RUN CLI COMMAND
 " ============================================================
@@ -622,7 +634,7 @@ function! ALBuild() abort
             \ 'compile',
             \ '/project:' . l:root,
             \ '/packagecachepath:' . l:root . '/.alpackages',
-            \ '/out:' . l:root . '/build.app'
+            \ '/out:' . s:ALPackagePath(l:root)
             \ ]
 
         let l:success = s:ALRunCommand(
@@ -631,7 +643,7 @@ function! ALBuild() abort
             \ )
 
         if l:success
-            echomsg 'Package created: ' . l:root . '/build.app'
+            echomsg 'Package created: ' . s:ALPackagePath(l:root)
         endif
 
     catch
@@ -727,10 +739,10 @@ function! ALPublish() abort
             throw 'Cannot find AL project root.'
         endif
 
-        let l:app_path = l:root . '/build.app'
+        let l:app_path = s:ALPackagePath(l:root)
 
         if !filereadable(l:app_path)
-            throw 'build.app not found. Run :ALBuild first.'
+            throw l:app_path . ' not found. Run :ALBuild first.'
         endif
 
         let l:args = ['publishapp', l:app_path] + s:ALPublishOptions(l:root)
@@ -765,7 +777,7 @@ function! ALBuildPublish() abort
             \ 'compile',
             \ '/project:' . l:root,
             \ '/packagecachepath:' . l:root . '/.alpackages',
-            \ '/out:' . l:root . '/build.app'
+            \ '/out:' . s:ALPackagePath(l:root)
             \ ]
 
         let l:success = s:ALRunCommand(
@@ -777,7 +789,7 @@ function! ALBuildPublish() abort
             throw 'Build failed. Publishing cancelled.'
         endif
 
-        let l:publish_args = ['publishapp', l:root . '/build.app']
+        let l:publish_args = ['publishapp', s:ALPackagePath(l:root)]
             \ + s:ALPublishOptions(l:root)
 
         let l:success = s:ALRunCommand(
