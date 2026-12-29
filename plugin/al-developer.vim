@@ -183,7 +183,7 @@ function! s:ALMicrosoftHostCommand(server_info) abort
         \ 'dotnet',
         \ l:host,
         \ '/sessionId:' . l:session,
-        \ '/logLevel:Verbose'
+        \ '/logLevel:Normal'
         \ ]
 
 endfunction
@@ -343,6 +343,32 @@ function! s:ALLoadProject() abort
         \ })
 
 endfunction
+
+" The server sends al/activeProjectLoaded as a request and expects a reply.
+" vim-lsp ignores unknown requests, so answer it here.
+function! s:ALAnswerServer(event) abort
+
+    if get(a:event, 'server', '') !=# 'al-microsoft-language-server'
+        \ || !has_key(a:event, 'request')
+        \ || !has_key(a:event.request, 'id')
+        \ || get(a:event.request, 'method', '') !=# 'al/activeProjectLoaded'
+        return
+    endif
+
+    " vim-lsp has no public reply function, so look up its internal one
+    let l:line = matchstr(execute('scriptnames'),
+        \ '\d\+\ze: [^\n]*[\/]autoload[\/]lsp\.vim\>')
+    call call('<SNR>' . l:line . '_send_response', [a:event.server,
+        \ {'id': a:event.request.id, 'result': v:null}])
+
+endfunction
+
+augroup AL_LSP_REPLIES
+    autocmd!
+    autocmd User lsp_setup call lsp#callbag#pipe(
+        \ lsp#stream(),
+        \ lsp#callbag#subscribe({'next': function('s:ALAnswerServer')}))
+augroup END
 
 augroup AL_LSP_PROJECT
     autocmd!
